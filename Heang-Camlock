@@ -1,0 +1,185 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- === Highlight Settings ===
+local highlightFillColor = Color3.fromRGB(0, 0, 255)
+local highlightOutlineColor = Color3.fromRGB(255, 0, 0)
+local outlineTransparency = 0
+local fillTransparency = 0.75
+
+-- === NameTag Settings ===
+local nameTagTextColor = Color3.fromRGB(255, 255, 255)
+local nameTagBackgroundTransparency = 1
+local nameTagTextSize = 14
+
+-- === Camera Settings ===
+local camLocked = false
+local lockedPlayer = nil
+
+-- === Highlight function ===
+local function highlightCharacter(character)
+    local highlight = character:FindFirstChild("Highlight")
+    if not highlight then
+        highlight = Instance.new("Highlight")
+        highlight.Name = "Highlight"
+        highlight.Parent = character
+    end
+    highlight.FillColor = highlightFillColor
+    highlight.FillTransparency = fillTransparency
+    highlight.OutlineColor = highlightOutlineColor
+    highlight.OutlineTransparency = outlineTransparency
+end
+
+-- === Name tag function ===
+local function addNameTag(character, player)
+    local head = character:FindFirstChild("Head")
+    if head then
+        local billboard = head:FindFirstChild("NameTag")
+        if not billboard then
+            billboard = Instance.new("BillboardGui")
+            billboard.Name = "NameTag"
+            billboard.Size = UDim2.new(0, 200, 0, 50)
+            billboard.StudsOffset = Vector3.new(0, 2, 0)
+            billboard.Adornee = head
+            billboard.AlwaysOnTop = true
+            billboard.Parent = head
+
+            local textLabel = Instance.new("TextLabel")
+            textLabel.Size = UDim2.new(1, 0, 1, 0)
+            textLabel.BackgroundTransparency = nameTagBackgroundTransparency
+            textLabel.Text = player.DisplayName
+            textLabel.TextColor3 = nameTagTextColor
+            textLabel.TextScaled = true
+            textLabel.Font = Enum.Font.GothamBold
+            textLabel.Parent = billboard
+        else
+            local textLabel = billboard:FindFirstChildOfClass("TextLabel")
+            if textLabel then
+                textLabel.Text = player.DisplayName
+            end
+        end
+    end
+end
+
+-- === Refresh highlights and name tags ===
+local function refreshAll()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            highlightCharacter(player.Character)
+            addNameTag(player.Character, player)
+        end
+    end
+end
+
+-- === Find nearest player ===
+local function getNearestPlayer()
+    local nearest = nil
+    local shortestDistance = math.huge
+
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        return nil
+    end
+
+    local myPos = LocalPlayer.Character.HumanoidRootPart.Position
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local dist = (player.Character.HumanoidRootPart.Position - myPos).Magnitude
+            if dist < shortestDistance then
+                shortestDistance = dist
+                nearest = player
+            end
+        end
+    end
+
+    return nearest
+end
+
+-- === Toggle camera lock ===
+local function toggleCamLock()
+    camLocked = not camLocked
+    if camLocked then
+        lockedPlayer = getNearestPlayer()
+    else
+        lockedPlayer = nil
+    end
+end
+
+-- === Mobile button ===
+local function createMobileButton()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "TargetSwitcher"
+    screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+    local lockButton = Instance.new("TextButton")
+    lockButton.Size = UDim2.new(0, 180, 0, 50)
+    lockButton.Position = UDim2.new(0.8, 0, 0.85, 0)
+    lockButton.BackgroundColor3 = Color3.fromRGB(0, 0, 255)
+    lockButton.Text = "Cam Lock OFF"
+    lockButton.TextScaled = true
+    lockButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    lockButton.Parent = screenGui
+
+    -- Draggable
+    local dragging, dragStart, startPos
+    lockButton.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = lockButton.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    lockButton.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging then
+                local delta = input.Position - dragStart
+                lockButton.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end
+    end)
+
+    -- Toggle lock
+    lockButton.MouseButton1Click:Connect(function()
+        toggleCamLock()
+        lockButton.Text = camLocked and "Cam Lock ON" or "Cam Lock OFF"
+    end)
+end
+
+-- Create mobile button if touch device
+if UserInputService.TouchEnabled then
+    createMobileButton()
+end
+
+-- PC key toggle (Q)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.Q then
+        toggleCamLock()
+        print("Camera lock:", camLocked and "ON" or "OFF")
+    end
+end)
+
+-- Refresh highlights every 1s
+task.spawn(function()
+    while true do
+        refreshAll()
+        task.wait(1)
+    end
+end)
+
+-- === Camera tracking loop (instant) ===
+RunService.RenderStepped:Connect(function()
+    if camLocked and lockedPlayer and lockedPlayer.Character and lockedPlayer.Character:FindFirstChild("Head") then
+        local head = lockedPlayer.Character.Head
+        Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position)
+    end
+end)
